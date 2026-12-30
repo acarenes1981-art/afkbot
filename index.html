@@ -12,7 +12,7 @@ canvas{width:100%;aspect-ratio:1;background:#0d100e;image-rendering:pixelated}
 .grid .sel{outline:2px solid #e6c34a}
 #log{height:200px;overflow:auto;white-space:pre-wrap;background:#0d100e;padding:6px}
 </style>
-<section><div class="row"><select id="who" style="font:inherit;padding:8px"></select><button id="add">Bot ekle</button><button id="del">Botu çıkar</button></div><div id="info">Bağlanıyor…</div><canvas id="map" width="768" height="768"></canvas>
+<section><div class="row"><select id="who" style="font:inherit;padding:8px"></select><button id="add">Bot ekle</button><button id="del">Botu çıkar</button></div><form class="row" id="srv"><input id="host" placeholder="Sunucu IP (ip:port)" style="flex:1"><input id="ver" placeholder="Sürüm (boş: otomatik)" size="16"><button>Bağlan</button></form><div id="info">Bağlanıyor…</div><canvas id="map" width="768" height="768"></canvas>
 <div class="row">Yakınlık <input type="range" id="zoom" min="1" max="12" value="3"></div></section>
 <section>
 <div class="row" id="keys"></div><div class="row" id="acts"></div>
@@ -34,11 +34,12 @@ for(const[k,l]of[['forward','İleri (W)'],['back','Geri (S)'],['left','Sol (A)']
 }
 const codes={KeyW:'forward',KeyS:'back',KeyA:'left',KeyD:'right',Space:'jump',ShiftLeft:'sneak',ControlLeft:'sprint'}
 for(const t of['keydown','keyup'])addEventListener(t,e=>{
-  const k=codes[e.code];if(!k||e.repeat||e.target.id==='msg')return
+  const k=codes[e.code];if(!k||e.repeat||e.target.tagName==='INPUT')return
   e.preventDefault();key(k,t==='keydown')})
 addEventListener('blur',()=>post('stop'))
 for(const[l,a,v]of[['Sola dön','turn',Math.PI/4],['Sağa dön','turn',-Math.PI/4],['Pusulaya sağ tıkla','compass'],['Eldekine sağ tıkla','use'],['Bloğa sağ tıkla','block'],['Vur','hit'],['Menüyü kapat','close']])btn('acts',l,()=>post(a,v))
 const afk=btn('acts','Anti-AFK',()=>post('antiAfk')),re=btn('acts','Oto bağlan',()=>post('autoRejoin')),gez=btn('acts','Gezinme',()=>post('wander'))
+$('srv').onsubmit=e=>{e.preventDefault();const host=$('host').value.trim();if(host)post('server',{host,version:$('ver').value}).then(()=>open_(current))}
 $('chat').onsubmit=e=>{e.preventDefault();if($('msg').value)post('chat',$('msg').value);$('msg').value=''}
 
 const sig={}
@@ -102,6 +103,7 @@ function onMsg(e){
   }
   if(type==='log')$('log').scrollTop=1e9
   if(type==='tile')tile(data)
+  if(type==='server'){$('host').value=data.host+(data.port===25565?'':':'+data.port);$('ver').value=data.version}
   if(type==='clear')tiles.clear()
   if(type==='log'){$('log').append(data+'\n');$('log').scrollTop=1e9}
   if(type!=='state')return

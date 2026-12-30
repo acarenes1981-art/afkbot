@@ -193,8 +193,24 @@ function add (name) {
   clients.forEach(r => send(r, 'bots', [...sessions.keys()]))
 }
 
+const server = () => ({ host: cfg.host, port: cfg.port, version: cfg.version || '' })
+
+// Panelden sunucu değiştirir ve bütün botları yeni adrese bağlar
+function setServer ({ host, version }) {
+  const match = /^([A-Za-z0-9._-]+)(?::(\d{1,5}))?$/.exec(String(host).trim())
+  const port = Number(match?.[2] || 25565)
+  if (!match || port < 1 || port > 65535) return
+  cfg.host = match[1]; cfg.port = port
+  cfg.version = String(version || '').trim() || false
+  const names = [...sessions.keys()]
+  sessions.forEach(s => s.remove()); sessions.clear()
+  names.forEach(add)
+  clients.forEach(r => send(r, 'server', server()))
+}
+
 async function handle (m) {
   if (m.a === 'add') return add(m.v)
+  if (m.a === 'server') return setServer(m.v)
   const s = sessions.get(m.bot)
   if (!s) return
   if (m.a !== 'remove') return s.act(m).catch(e => s.log('Hata: ' + e.message))
@@ -213,6 +229,7 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' })
     clients.add(res); req.on('close', () => clients.delete(res))
     send(res, 'bots', [...sessions.keys()])
+    send(res, 'server', server())
     const s = sessions.get(res.bot)
     if (s) { s.logs.forEach(l => send(res, 'log', l)); s.tiles.forEach(t => send(res, 'tile', t)) }
   } else if (req.method === 'POST' && req.headers['content-type'] === 'application/json') {
