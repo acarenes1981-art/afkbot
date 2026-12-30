@@ -128,6 +128,7 @@ function connect () {
     if (cfg.loginKomutu && !name.includes('@')) setTimeout(() => bot.chat(cfg.loginKomutu), 2000)
   })
   bot.on('message', m => log(m.toString()))
+  bot._client.on('open_window', () => log('Sunucu menü gönderdi'))
   bot.on('resourcePack', () => bot.acceptResourcePack())
   bot.on('chunkColumnLoad', p => queue.add(`${p.x >> 4},${p.z >> 4}`))
   bot.on('chunkColumnUnload', p => {
@@ -154,12 +155,19 @@ async function act ({ a, v, button = 0, mode = 0 }) {
   if (a === 'chat') bot.chat(String(v))
   if (a === 'turn') await bot.look(bot.entity.yaw + v, 0, true)
   if (a === 'hand') bot.setQuickBarSlot(v)
-  if (a === 'use') { bot.activateItem(); setTimeout(() => bot.deactivateItem(), 200) }
+  if (a === 'use') {
+    // Eli sunucuyla yeniden eşitle: başka slota geçip geri dön
+    const slot = bot.quickBarSlot
+    bot.setQuickBarSlot((slot + 1) % 9); await bot.waitForTicks(3)
+    bot.setQuickBarSlot(slot); await bot.waitForTicks(10)
+    log('Sağ tık gönderildi: ' + (bot.heldItem ? txt(bot.heldItem.customName) || bot.heldItem.displayName : 'el boş'))
+    bot.activateItem(); bot.swingArm()
+  }
   if (a === 'hit') { const e = bot.entityAtCursor(4); e ? bot.attack(e) : bot.swingArm() }
   if (a === 'block') { const b = bot.blockAtCursor(4); if (b) await bot.activateBlock(b) }
   if (a === 'compass') {
-    const c = bot.inventory.items().find(i => i.name === 'compass')
-    if (!c) return log('Envanterde pusula yok')
+    const c = bot.inventory.items().find(i => i.name === 'compass' || /selector|seçici/i.test(txt(i.customName)))
+    if (!c) return log('Envanterde pusula veya oyun seçici yok')
     await bot.equip(c, 'hand'); await bot.waitForTicks(5); await act({ a: 'use' })
   }
   if (a === 'click') await bot.clickWindow(v, button, mode)
