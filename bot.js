@@ -136,7 +136,7 @@ function connect () {
   bot.on('windowOpen', w => log('Menü açıldı: ' + txt(w.title)))
   bot.on('kicked', r => log('Atıldın: ' + txt(r)))
   bot.on('error', e => log('Hata: ' + e.message))
-  bot.on('end', () => {
+    bot.on('end', (sebep) => { log('Sebep: ' + sebep)
     online = false; origin = goal = null; tiles.clear(); queue.clear(); cast('clear'); log('Bağlantı kesildi')
     if (autoRejoin && !removed) timer = setTimeout(connect, 15000)
   })
