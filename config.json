@@ -1,0 +1,9 @@
+{
+  "host": "sunucu.adresi.com",
+  "port": 25565,
+  "username": "AfkBot",
+  "auth": "offline",
+  "version": false,
+  "loginKomutu": "",
+  "panelPort": 3000
+}

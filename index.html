@@ -1,0 +1,121 @@
+<!doctype html><html lang="tr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>AFK bot paneli</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;padding:12px;background:#1d2420;color:#e8e4d4;font:14px system-ui,sans-serif;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+button,input{font:inherit;color:inherit;background:#38423b;border:2px solid;border-color:#5d6b60 #111 #111 #5d6b60;padding:8px}
+button:active{border-color:#111 #5d6b60 #5d6b60 #111}
+canvas{width:100%;aspect-ratio:1;background:#0d100e;image-rendering:pixelated}
+.row{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+.grid{display:grid;grid-template-columns:repeat(9,1fr);gap:2px}
+.grid button{aspect-ratio:1;padding:1px;font-size:9px;overflow:hidden;overflow-wrap:anywhere}
+.grid .sel{outline:2px solid #e6c34a}
+#log{height:200px;overflow:auto;white-space:pre-wrap;background:#0d100e;padding:6px}
+</style>
+<section><div class="row"><select id="who" style="font:inherit;padding:8px"></select><button id="add">Bot ekle</button><button id="del">Botu çıkar</button></div><div id="info">Bağlanıyor…</div><canvas id="map" width="768" height="768"></canvas>
+<div class="row">Yakınlık <input type="range" id="zoom" min="1" max="12" value="3"></div></section>
+<section>
+<div class="row" id="keys"></div><div class="row" id="acts"></div>
+<h3 id="title"></h3><div class="grid" id="gui"></div>
+<h3>Envanter</h3><div class="grid" id="inv"></div>
+<small>Menüde tık: sol, sağ tık: sağ, Shift: hızlı taşı. Envanterde alt sıraya tıkla: eline al. Sağ tık: yere at.</small>
+<div id="log"></div>
+<form class="row" id="chat"><input id="msg" placeholder="Mesaj veya /komut" style="flex:1"><button>Gönder</button></form>
+</section>
+<script>
+const $=id=>document.getElementById(id)
+let current='',es
+const post=(a,v,x)=>fetch('/act',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({a,v,bot:current,...x})})
+const btn=(box,label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;$(box).append(b);return b}
+const key=(k,down)=>post('key',{k,down})
+for(const[k,l]of[['forward','İleri (W)'],['back','Geri (S)'],['left','Sol (A)'],['right','Sağ (D)'],['jump','Zıpla'],['sneak','Eğil'],['sprint','Koş']]){
+  const b=btn('keys',l);b.style.touchAction='none'
+  b.onpointerdown=()=>key(k,true);b.onpointerup=b.onpointercancel=b.onpointerleave=()=>key(k,false)
+}
+const codes={KeyW:'forward',KeyS:'back',KeyA:'left',KeyD:'right',Space:'jump',ShiftLeft:'sneak',ControlLeft:'sprint'}
+for(const t of['keydown','keyup'])addEventListener(t,e=>{
+  const k=codes[e.code];if(!k||e.repeat||e.target.id==='msg')return
+  e.preventDefault();key(k,t==='keydown')})
+addEventListener('blur',()=>post('stop'))
+for(const[l,a,v]of[['Sola dön','turn',Math.PI/4],['Sağa dön','turn',-Math.PI/4],['Pusulaya sağ tıkla','compass'],['Eldekine sağ tıkla','use'],['Bloğa sağ tıkla','block'],['Vur','hit'],['Menüyü kapat','close']])btn('acts',l,()=>post(a,v))
+const afk=btn('acts','Anti-AFK',()=>post('antiAfk')),re=btn('acts','Oto bağlan',()=>post('autoRejoin')),gez=btn('acts','Gezinme',()=>post('wander'))
+$('chat').onsubmit=e=>{e.preventDefault();if($('msg').value)post('chat',$('msg').value);$('msg').value=''}
+
+const sig={}
+function slots(box,items,from,to,hand){
+  const s=JSON.stringify([items,from,to,hand]);if(sig[box]===s)return;sig[box]=s
+  $(box).replaceChildren()
+  for(let i=from;i<to;i++){
+    const it=items.find(x=>x.slot===i)
+    const b=btn(box,it?it.label+(it.count>1?' ×'+it.count:''):'')
+    b.title=it?it.label+'\n'+it.lore:'';if(i===hand)b.className='sel'
+    b.onclick=e=>{
+      if(box==='gui')post('click',i,{mode:e.shiftKey?1:0})
+      else if(i>=36)post('hand',i-36)}
+    b.oncontextmenu=e=>{e.preventDefault();box==='gui'?post('click',i,{button:1}):post('drop',i)}
+  }
+}
+const tiles=new Map();let st={}
+const fixed={grass_block:'#6a9f45',water:'#3f66c4',lava:'#e06a1b',sand:'#dbcf96',snow:'#f4f7f7'}
+function color(n){
+  if(fixed[n])return fixed[n]
+  if(/leaves/.test(n))return'#3c6e2c'
+  if(/log|planks|wood/.test(n))return'#8a6a3f'
+  if(/stone|cobble|andesite|gravel/.test(n))return'#7d7f80'
+  if(/dirt|path|farmland/.test(n))return'#80603f'
+  if(/ice/.test(n))return'#9fc4f0'
+  let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))%360
+  return n==='air'?'#0d100e':`hsl(${h} 35% 50%)`
+}
+function tile(t){
+  const c=document.createElement('canvas');c.width=c.height=16;const g=c.getContext('2d')
+  t.names.forEach((n,i)=>{
+    const x=i%16,y=i>>4;g.fillStyle=color(n);g.fillRect(x,y,1,1)
+    const d=t.heights[i]-(t.heights[i-16]??t.heights[i])
+    if(d){g.fillStyle=d>0?'#fff3':'#0004';g.fillRect(x,y,1,1)}})
+  tiles.set(t.cx+','+t.cz,{c,x:t.cx*16,z:t.cz*16})
+}
+function draw(){
+  const g=$('map').getContext('2d'),z=+$('zoom').value;g.clearRect(0,0,768,768)
+  if(!st.online)return
+  g.imageSmoothingEnabled=false
+  const X=x=>384+(x-st.x)*z,Z=v=>384+(v-st.z)*z
+  for(const t of tiles.values())g.drawImage(t.c,X(t.x),Z(t.z),16*z,16*z)
+  g.font='16px system-ui';g.fillStyle='#fff'
+  for(const p of st.players){g.fillRect(X(p.x)-4,Z(p.z)-4,8,8);g.fillText(p.n,X(p.x)+7,Z(p.z))}
+  g.save();g.translate(384,384);g.rotate(-st.yaw);g.fillStyle='#ff4d3d'
+  g.beginPath();g.moveTo(0,-14);g.lineTo(8,9);g.lineTo(-8,9);g.fill();g.restore()
+}
+$('zoom').oninput=draw
+function open_(name){
+  if(es){post('stop');es.close()}
+  current=name;st={};tiles.clear();$('log').textContent='';draw()
+  es=new EventSource('/events?bot='+encodeURIComponent(name));es.onmessage=onMsg
+}
+function onMsg(e){
+  const{type,data}=JSON.parse(e.data)
+  if(type==='bots'){
+    $('who').replaceChildren(...data.map(n=>new Option(n,n)))
+    if(!data.includes(current)&&data.length)return open_(data[0])
+    $('who').value=current
+    if(!data.length){current='';st={};tiles.clear();draw();$('info').textContent='Bot yok, "Bot ekle"ye bas'}
+  }
+  if(type==='log')$('log').scrollTop=1e9
+  if(type==='tile')tile(data)
+  if(type==='clear')tiles.clear()
+  if(type==='log'){$('log').append(data+'\n');$('log').scrollTop=1e9}
+  if(type!=='state')return
+  st=data;draw()
+  if(!st.online){$('info').textContent='Bot sunucuda değil';return}
+  $('info').textContent=`X ${st.x|0}  Y ${st.y|0}  Z ${st.z|0}, can ${Math.round(st.hp)}, açlık ${st.food}, chunk ${tiles.size}`
+  afk.textContent='Anti-AFK: '+(st.antiAfk?'açık':'kapalı');re.textContent='Oto bağlan: '+(st.autoRejoin?'açık':'kapalı')
+  gez.textContent='Gezinme: '+(st.wander?'açık':'kapalı')
+  slots('inv',st.inv,9,45,36+st.hand)
+  $('title').textContent=st.gui?st.gui.title:''
+  slots('gui',st.gui?st.gui.items:[],0,st.gui?st.gui.size:0)
+}
+$('who').onchange=()=>open_($('who').value)
+$('add').onclick=()=>{const n=prompt('Yeni botun kullanıcı adı (veya Microsoft e-postası)');if(n)post('add',n.trim()).then(()=>open_(n.trim()))}
+$('del').onclick=()=>{if(current&&confirm(current+' çıkarılsın mı?'))post('remove')}
+open_('')
+</script></html>
