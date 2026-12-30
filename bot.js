@@ -119,11 +119,13 @@ function walk () {
 function connect () {
   bot = mineflayer.createBot({
     host: cfg.host, port: cfg.port, username: name,
-    auth: cfg.auth, version: cfg.version, viewDistance: Number(env.GORUS || 12)
+    auth: name.includes('@') ? 'microsoft' : 'offline',
+    onMsaCode: d => log(`Microsoft girişi: ${d.verification_uri} adresine git, kod: ${d.user_code}`),
+    version: cfg.version, viewDistance: Number(env.GORUS || 12)
   })
   bot.once('spawn', () => {
     online = true; log('Sunucuya girildi')
-    if (cfg.loginKomutu) setTimeout(() => bot.chat(cfg.loginKomutu), 2000)
+    if (cfg.loginKomutu && !name.includes('@')) setTimeout(() => bot.chat(cfg.loginKomutu), 2000)
   })
   bot.on('message', m => log(m.toString()))
   bot.on('resourcePack', () => bot.acceptResourcePack())
@@ -136,7 +138,8 @@ function connect () {
   bot.on('windowOpen', w => log('Menü açıldı: ' + txt(w.title)))
   bot.on('kicked', r => log('Atıldın: ' + txt(r)))
   bot.on('error', e => log('Hata: ' + e.message))
-    bot.on('end', (sebep) => { log('Sebep: ' + sebep)
+  bot.on('end', sebep => {
+    log('Sebep: ' + sebep)
     online = false; origin = goal = null; tiles.clear(); queue.clear(); cast('clear'); log('Bağlantı kesildi')
     if (autoRejoin && !removed) timer = setTimeout(connect, 15000)
   })
